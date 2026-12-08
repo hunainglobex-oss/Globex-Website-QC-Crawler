@@ -61,7 +61,8 @@ def _get_safely(session, url):
     raise ValueError("Too many redirects.")
 
 
-def crawl_website(start_url, max_pages=300, delay=0.2):
+def crawl_website(start_url, max_pages=300, delay=0.2, progress_callback=None):
+    """Crawl a site and optionally report page-level progress to the UI."""
     start_url = _clean_url(start_url)
     if not start_url:
         raise ValueError("Please provide a valid public http or https website URL.")
@@ -86,6 +87,11 @@ def crawl_website(start_url, max_pages=300, delay=0.2):
             if current in visited:
                 continue
             visited.add(current)
+            page_number = len(visited)
+
+            if progress_callback:
+                progress_callback(page_number, max_pages, current, False)
+
             row = {
                 "website": start_url,
                 "page_url": current,
@@ -118,6 +124,8 @@ def crawl_website(start_url, max_pages=300, delay=0.2):
                 row["error"] = str(exc)
 
             rows.append(row)
+            if progress_callback:
+                progress_callback(page_number, max_pages, current, True)
             if delay:
                 sleep(delay)
     finally:
