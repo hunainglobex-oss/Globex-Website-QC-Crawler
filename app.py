@@ -1,4 +1,5 @@
 import io
+from datetime import datetime
 import pandas as pd
 import streamlit as st
 from crawler import crawl_website
@@ -19,6 +20,8 @@ if "crawl_results" not in st.session_state:
     st.session_state.crawl_results = []
 if "crawl_history" not in st.session_state:
     st.session_state.crawl_history = []
+if "crawl_runs" not in st.session_state:
+    st.session_state.crawl_runs = []
 
 with st.sidebar:
     st.markdown("## 🌐 Globex QC")
@@ -32,8 +35,8 @@ with st.sidebar:
 st.markdown('<div class="hero"><h1 style="margin:0">Website Quality Control Crawler</h1><p class="muted" style="margin:8px 0 0">Upload website URLs, crawl their accessible internal pages, and review crawl results.</p></div>', unsafe_allow_html=True)
 st.write("")
 
-tab_dashboard, tab_upload, tab_results, tab_checks = st.tabs(
-    ["Dashboard", "Upload & Crawl", "Crawl Results", "QC Checks"]
+tab_dashboard, tab_upload, tab_results, tab_history, tab_checks = st.tabs(
+    ["Dashboard", "Upload & Crawl", "Crawl Results", "Crawl History", "QC Checks"]
 )
 
 with tab_dashboard:
@@ -122,6 +125,14 @@ with tab_upload:
                 })
             progress.progress((index + 1) / len(normalized))
         st.session_state.crawl_results = all_rows
+        run_time = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+        st.session_state.crawl_runs.insert(0, {
+            "run_time": run_time,
+            "websites": list(normalized),
+            "max_pages": int(max_pages),
+            "page_count": len(all_rows),
+            "results": all_rows.copy()
+        })
         status.success(f"Crawl finished. {len(all_rows)} page record(s) collected.")
         st.rerun()
 
@@ -139,6 +150,57 @@ with tab_results:
                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     else:
         st.info("Crawl results will appear here after the first crawl.")
+
+
+with tab_history:
+    st.subheader("Previous crawl runs")
+    st.caption("Review and download results from earlier crawls in this active app session.")
+    if st.session_state.crawl_runs:
+        history_rows = []
+        for run_number, run in enumerate(st.session_state.crawl_runs, start=1):
+            history_rows.append({
+                "Run": run_number,
+                "Date & time": run["run_time"],
+                "Websites": len(run["websites"]),
+                "Pages collected": run["page_count"],
+                "Page limit per website": run["max_pages"]
+            })
+        st.dataframe(pd.DataFrame(history_rows), use_container_width=True, hide_index=True)
+
+        run_options = {
+            f'{run["run_time"]} · {len(run["websites"])} website(s) · {run["page_count"]} page(s)': index
+            for index, run in enumerate(st.session_state.crawl_runs)
+        }
+        selected_label = st.selectbox("Select a previous crawl", list(run_options.keys()))
+        selected_run = st.session_state.crawl_runs[run_options[selected_label]]
+        st.write("**Websites included:**")
+        for site in selected_run["websites"]:
+            st.write(f"- {site}")
+
+        if selected_run["results"]:
+            history_df = pd.DataFrame(selected_run["results"])
+            st.dataframe(history_df, use_container_width=True, hide_index=True)
+            st.download_button(
+                "Download this run (CSV)",
+                history_df.to_csv(index=False).encode("utf-8-sig"),
+                "globex_crawl_history.csv",
+                "text/csv",
+                key="history_csv_download"
+            )
+            history_xlsx = io.BytesIO()
+            with pd.ExcelWriter(history_xlsx, engine="openpyxl") as writer:
+                history_df.to_excel(writer, index=False, sheet_name="Crawl Results")
+            st.download_button(
+                "Download this run (Excel)",
+                history_xlsx.getvalue(),
+                "globex_crawl_history.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                key="history_excel_download"
+            )
+        else:
+            st.info("This crawl run did not collect any page records.")
+    else:
+        st.info("No previous crawl runs yet. Completed crawls will appear here.")
 
 with tab_checks:
     st.subheader("QC checks configuration")
