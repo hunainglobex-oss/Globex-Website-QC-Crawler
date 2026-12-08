@@ -91,10 +91,25 @@ with tab_upload:
         progress = st.progress(0)
         status = st.empty()
         for index, website in enumerate(normalized):
-            status.info(f"Crawling website {index + 1} of {len(normalized)}: {website}")
+            status.info(f"Preparing website {index + 1} of {len(normalized)}: {website}")
+
+            def update_page_progress(page_number, page_limit, page_url, completed):
+                fraction = page_number / page_limit if completed else (page_number - 1) / page_limit
+                progress.progress(min(fraction, 1.0))
+                phase = "Completed" if completed else "Fetching"
+                status.info(
+                    f"Website {index + 1} of {len(normalized)} · "
+                    f"{phase} page {page_number} of up to {page_limit}\n\n{page_url}"
+                )
+
             try:
-                rows = crawl_website(website, int(max_pages), float(delay))
+                rows = crawl_website(
+                    website, int(max_pages), float(delay),
+                    progress_callback=update_page_progress
+                )
                 all_rows.extend(rows)
+                progress.progress(1.0)
+                status.info(f"Finished website {index + 1} of {len(normalized)}: {website}")
                 st.session_state.crawl_history.insert(0, {
                     "Website": website,
                     "Pages visited": len(rows),
